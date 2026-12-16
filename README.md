@@ -85,9 +85,9 @@ pnpm test:package
 
 `test:package` builds a tarball, checks its contents, imports it from a clean npm consumer, installs it with the pinned DSH CLI in an isolated headless profile, and runs an npm publication dry-run. It needs network access but no model or ingest credentials. `npm pack` also builds automatically through `prepack`.
 
-For releases, prepare and review a version bump in `package.json` and the installation command above, merge it to `main`, and tag that commit as `v<version>`. Publish the reviewed GitHub release to start `Publish to npm`; stable versions use `latest`, while prereleases use `next`. The workflow verifies the package before publishing it with npm trusted publishing and provenance.
+For releases, prepare and review a version bump in `package.json` and the installation command above, merge it to `main`, and tag that commit as `v<version>`. Publish the reviewed GitHub release to start `Publish npm Package`; stable versions use `latest`, while prereleases use `next`. The workflow verifies the package before publishing it with npm trusted publishing and provenance. A failed publish can be retried with `publish.yml`'s manual dispatch for the existing release tag.
 
-The first npm publication requires a maintainer with access to the `@traceroot-ai` scope. Subsequent releases require an npm trusted publisher bound to this repository's `npm-publish.yml` workflow and a protected `npm-publish` GitHub environment. No npm token is stored in the workflow.
+The first npm publication requires a maintainer with access to the `@traceroot-ai` scope. Subsequent releases require an npm trusted publisher bound to this repository's `publish.yml` workflow and a protected `npm` GitHub environment. No npm token is stored in the workflow.
 
 ---
 
