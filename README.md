@@ -12,13 +12,11 @@ Validated target: Linux x86-64, DSH 0.2.3-alpha.4, Node 24.22.3 or 24.23.0, pnpm
 
 ### From npm
 
-The initial npm release is pending. Once published, install the package through DSH so its bundled Cordis patch is activated:
+Install a released version through DSH so its bundled Cordis patch is activated:
 
 ```bash
 dsh plugin --profile headless add @traceroot-ai/deepseek-harness@0.1.0 --strict-peer-dependencies --ignore-scripts
 ```
-
-Use the source installation below until that version is available.
 
 ### From source
 
