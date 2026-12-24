@@ -55,7 +55,8 @@ export function createOtelRuntime(
     spanProcessors: [taggedProcessor],
     spanLimits: {
       attributeCountLimit: 256,
-      attributeValueLengthLimit: 4096,
+      // Preserve SDK capacity; the bridge bounds captured content before insertion.
+      attributeValueLengthLimit: Infinity,
       eventCountLimit: 128,
       linkCountLimit: 128,
       attributePerEventCountLimit: 128,

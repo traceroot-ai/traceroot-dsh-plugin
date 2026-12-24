@@ -207,6 +207,17 @@ test('ambient batch delay cannot postpone automatic export', async () => {
   } finally { target.close(); }
 });
 
+test('oversized spans still reach transport rejection instead of silent SDK clipping', async t => {
+  t.mock.method(console, 'warn', () => {});
+  const target = await receiver();
+  const runtime = createOtelRuntime(resolveConfig({}, { TRACEROOT_API_KEY: 'fixture', TRACEROOT_HOST_URL: target.host }));
+  try {
+    runtime.tracer.startSpan('oversized', { attributes: { input: 'x'.repeat(270000) } }).end();
+    await assert.rejects(runtime.forceFlush());
+    assert.equal(target.requests.length, 0);
+  } finally { await runtime.shutdown(); target.close(); }
+});
+
 test('explicit process content settings remain effective despite flattened file values', async () => {
   const target = await receiver();
   try {
