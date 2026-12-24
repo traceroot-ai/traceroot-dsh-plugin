@@ -52,7 +52,7 @@ export TRACEROOT_API_KEY="your-key-from-app.traceroot.ai"
 # export TRACEROOT_CAPTURE_CONTENT=true
 ```
 
-Restart DSH, or open a new terminal session, after setting the variables. Credentials, destination and content capture come only from the launching environment. Plugin configuration containing `apiKey` or `hostUrl` is rejected; configuration cannot enable content capture. Set the plugin's `enabled: false` to disable tracing explicitly.
+Restart DSH, or open a new terminal session, after setting the variables. Credentials, destination and content capture come only from the launching process environment; traceroot variables loaded by DSH from workspace or home `.env` files are ignored. Plugin configuration containing `apiKey` or `hostUrl` is rejected; configuration cannot enable content capture. Set the plugin's `enabled: false` to disable tracing explicitly.
 
 ---
 

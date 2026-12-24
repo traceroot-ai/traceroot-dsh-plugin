@@ -1,7 +1,7 @@
 import { TraceFlags, type Tracer } from '@opentelemetry/api';
 import { BoundedExporter } from './transport.js';
 import { Resource } from '@opentelemetry/resources';
-import { BatchSpanProcessor, type ReadableSpan, type SpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { AlwaysOnSampler, BatchSpanProcessor, type ReadableSpan, type SpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import type { ResolvedConfig } from './config.js';
 
@@ -15,7 +15,7 @@ const TRACER_NAME = '@traceroot-ai/deepseek-harness';
 
 class BoundedBatchProcessor extends BatchSpanProcessor {
   constructor(private readonly transport: BoundedExporter) {
-    super(transport, { maxQueueSize: 1024, maxExportBatchSize: 32, exportTimeoutMillis: 5000 });
+    super(transport, { maxQueueSize: 1024, maxExportBatchSize: 32, exportTimeoutMillis: 5000, scheduledDelayMillis: 5000 });
   }
 
   override onEnd(span: ReadableSpan): void {
@@ -39,14 +39,29 @@ export function createOtelRuntime(
 
   const exporter = new BoundedExporter(config);
   const processor = customSpanProcessor ?? new BoundedBatchProcessor(exporter);
+  const taggedProcessor: SpanProcessor = {
+    onStart(span, parentContext) {
+      if (config.environment) span.setAttribute('traceroot.environment', config.environment);
+      processor.onStart(span, parentContext);
+    },
+    onEnd: span => processor.onEnd(span),
+    forceFlush: () => processor.forceFlush(),
+    shutdown: () => processor.shutdown(),
+  };
 
   const provider = new NodeTracerProvider({
     resource: Resource.default().merge(new Resource(resourceAttrs)),
+    sampler: new AlwaysOnSampler(),
+    spanProcessors: [taggedProcessor],
     spanLimits: {
       attributeCountLimit: 256,
+      attributeValueLengthLimit: 4096,
+      eventCountLimit: 128,
+      linkCountLimit: 128,
+      attributePerEventCountLimit: 128,
+      attributePerLinkCountLimit: 128,
     },
   });
-  provider.addSpanProcessor(processor);
 
   return {
     tracer: provider.getTracer(TRACER_NAME),

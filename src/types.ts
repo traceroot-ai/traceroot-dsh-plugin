@@ -19,6 +19,8 @@ export interface CordisLogger {
 }
 
 export interface CordisContext {
+  /** Launcher-provided provenance snapshot; absent or malformed hosts disable tracing. */
+  get?(name: 'launchEnvironment'): unknown;
   logger?: CordisLogger;
   on(
     event: 'session/event',

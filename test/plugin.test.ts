@@ -150,34 +150,27 @@ test('multi-turn session emits one trace per turn under the same session ID with
   assert.equal(toolSpans[1].status.message, 'Tool execution failed');
 });
 
-test('missing API key logs a warning and does not register listeners or throw', () => {
-  const prevKey = process.env.TRACEROOT_API_KEY;
-  delete process.env.TRACEROOT_API_KEY;
-  try {
-    const warnings: string[] = [];
-    let registered = 0;
-    const ctx: CordisContext = {
-      logger: {
-        warn(msg: string) {
-          warnings.push(msg);
-        },
-      },
-      on() {
-        registered += 1;
-        return () => {};
-      },
-      effect() {
-        return () => {};
-      },
-    };
+test('missing API key logs a warning and does not register listeners or throw', t => {
+  const warnings = t.mock.method(console, 'warn', () => {});
+  let registered = 0;
+  const ctx: CordisContext = {
+    get() { return { getFrom() { return undefined; } }; },
+    logger: {
+      warn() { throw new Error('headless logger must not handle the warning'); },
+    },
+    on() {
+      registered += 1;
+      return () => {};
+    },
+    effect() {
+      return () => {};
+    },
+  };
 
-    apply(ctx, {});
-    assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /TRACEROOT_API_KEY/);
-    assert.equal(registered, 0);
-  } finally {
-    if (prevKey !== undefined) process.env.TRACEROOT_API_KEY = prevKey;
-  }
+  apply(ctx, {});
+  assert.equal(warnings.mock.calls.length, 1);
+  assert.match(String(warnings.mock.calls[0].arguments[0]), /TRACEROOT_API_KEY/);
+  assert.equal(registered, 0);
 });
 
 test('trusted env config rejects overrides and unsafe destinations', () => {

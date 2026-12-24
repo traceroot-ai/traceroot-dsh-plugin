@@ -1,4 +1,4 @@
-import { resolveConfig } from './config.js';
+import { resolveLaunchConfig } from './config.js';
 import { createOtelRuntime } from './otlp.js';
 import { DshTraceBridge } from './tracer.js';
 import type { CordisContext, PluginConfig } from './types.js';
@@ -11,17 +11,10 @@ export { DshTraceBridge } from './tracer.js';
 export type { CordisContext, DshSession, DshSessionEvent, PluginConfig } from './types.js';
 
 export function apply(ctx: CordisContext, config: PluginConfig = {}): void {
-  const resolved = resolveConfig(config);
+  if (config.enabled === false) return;
+  const resolved = resolveLaunchConfig(ctx, config);
   if (!resolved.enabled) {
-    if (config.enabled !== false && resolved.warning) {
-      const msg =
-        `[traceroot] tracing disabled: ${resolved.warning}`;
-      if (ctx.logger) {
-        ctx.logger.warn(msg);
-      } else {
-        console.warn(msg);
-      }
-    }
+    if (resolved.warning) console.warn(`[traceroot] tracing disabled: ${resolved.warning}`);
     return;
   }
 

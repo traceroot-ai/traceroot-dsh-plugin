@@ -1,4 +1,4 @@
-import type { PluginConfig } from './types.js';
+import type { CordisContext, PluginConfig } from './types.js';
 
 export const DEFAULT_HOST_URL = 'https://app.traceroot.ai';
 export const DEFAULT_SERVICE_NAME = 'deepseek-harness';
@@ -31,7 +31,7 @@ export function normalizeHostUrl(raw: string): string {
 
 export function resolveConfig(
   config: PluginConfig = {},
-  env: Record<string, string | undefined> = process.env,
+  env: Record<string, string | undefined> = {},
 ): ResolvedConfig {
   const apiKey = nonEmpty(env.TRACEROOT_API_KEY) ?? '';
   const rawHost = nonEmpty(env.TRACEROOT_HOST_URL) ?? DEFAULT_HOST_URL;
@@ -54,4 +54,26 @@ export function resolveConfig(
     environment,
     serviceName,
   };
+}
+
+export function resolveLaunchConfig(ctx: CordisContext, config: PluginConfig = {}): ResolvedConfig {
+  try {
+    const snapshot = ctx.get?.('launchEnvironment');
+    if (!snapshot || typeof snapshot !== 'object' || !('getFrom' in snapshot) || typeof snapshot.getFrom !== 'function') {
+      throw new Error('launch_environment_unavailable');
+    }
+    const env: Record<string, string | undefined> = {};
+    for (const name of ['TRACEROOT_API_KEY', 'TRACEROOT_HOST_URL', 'TRACEROOT_CAPTURE_CONTENT', 'TRACEROOT_ENVIRONMENT']) {
+      const entry: unknown = snapshot.getFrom(name, ['process']);
+      if (entry === undefined) continue;
+      if (!entry || typeof entry !== 'object' || !('source' in entry) || entry.source !== 'process' ||
+          !('value' in entry) || typeof entry.value !== 'string') {
+        throw new Error('launch_environment_unavailable');
+      }
+      env[name] = entry.value;
+    }
+    return resolveConfig(config, env);
+  } catch {
+    return { ...resolveConfig(), enabled: false, warning: 'launch_environment_unavailable' };
+  }
 }
