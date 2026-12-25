@@ -56,12 +56,6 @@ Restart DSH, or open a new terminal session, after setting the variables. Creden
 
 ---
 
-## Privacy
-
-By default only metadata and usage are captured. Content opt-in includes user and assistant text, tool arguments and successful tool results, bounded to 4,096 UTF-8 bytes per field. These fields can contain prompts, commands and file contents. Reasoning, system instructions, raw error results and images are excluded.
-
----
-
 ## Sending and accounting
 
 The plugin exports gzip-compressed OTLP protobuf through serial requests with bounded in-memory buffering. Export failure, overflow or abrupt process exit can lose spans. Shutdown attempts to drain within ten seconds. There is no persisted retry queue or exactly-once delivery.
@@ -72,20 +66,9 @@ Inherited history, side sessions and subagent sessions are excluded. Ordinary fo
 
 ---
 
-## Development
+## Privacy
 
-```bash
-pnpm run typecheck
-pnpm run build
-pnpm test
-pnpm test:package
-```
-
-`test:package` builds a tarball, checks its contents, imports it from a clean npm consumer, installs it with the pinned DSH CLI in an isolated headless profile, and runs an npm publication dry-run. It needs network access but no model or ingest credentials. `npm pack` also builds automatically through `prepack`.
-
-For releases, prepare and review a version bump in `package.json` and the installation command above, merge it to `main`, and tag that commit as `v<version>`. Publish the reviewed GitHub release to start `Publish npm Package`; stable versions use `latest`, while prereleases use `next`. The workflow verifies the package before publishing it with npm trusted publishing and provenance. A failed publish can be retried with `publish.yml`'s manual dispatch for the existing release tag.
-
-The first npm publication requires a maintainer with access to the `@traceroot-ai` scope. Subsequent releases require an npm trusted publisher bound to this repository's `publish.yml` workflow and a protected `npm` GitHub environment. No npm token is stored in the workflow.
+By default only metadata and usage are captured. Content opt-in includes user and assistant text, tool arguments and successful tool results, bounded to 4,096 UTF-8 bytes per field. These fields can contain prompts, commands and file contents. Reasoning, system instructions, raw error results and images are excluded.
 
 ---
 
