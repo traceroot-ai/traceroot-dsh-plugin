@@ -549,7 +549,8 @@ test('later model attempts include tool results and tools retain their requestin
   const emit = (type: string, data: Record<string, unknown>) =>
     bridge.onSessionEvent(session, {
       seq: seq++,
-      time: 1000 + seq,
+      // OTel treats small numbers as performance timestamps with a per-span offset.
+      time: 1_700_000_000_000 + seq,
       type,
       data: { turn: 1, ...data },
     });
