@@ -8,6 +8,9 @@ import type { ResolvedConfig } from './config.js';
 import { SDK_NAME, SDK_VERSION } from './version.js';
 
 const MAX_BYTES = 256 * 1024;
+const REQUEST_TIMEOUT_MS = 4000;
+// Queue residence and all split requests share one budget below the 10 s shutdown limit.
+export const EXPORT_BUDGET_MS = 9000;
 
 export class BoundedExporter implements SpanExporter {
   private stopped = false;
@@ -40,7 +43,7 @@ export class BoundedExporter implements SpanExporter {
       return;
     }
     this.queued += spans.length;
-    const deadline = Date.now() + 4000;
+    const deadline = Date.now() + EXPORT_BUDGET_MS;
     this.tail = this.tail.then(async () => {
       try {
         if (this.stopped || Date.now() >= deadline) throw new Error('export_expired');
@@ -83,7 +86,11 @@ export class BoundedExporter implements SpanExporter {
     const url = new URL(this.config.otlpEndpoint);
     await new Promise<void>((resolve, reject) => {
       const secure = url.protocol === 'https:';
+      // Settle on close even on errors, so the next request never overlaps cleanup.
       let accepted = false;
+      const failed = () => {
+        accepted = false;
+      };
       const req = (secure ? httpsRequest : httpRequest)(
         url,
         {
@@ -101,21 +108,20 @@ export class BoundedExporter implements SpanExporter {
         },
         (response) => {
           response.resume();
-          response.once('error', reject);
+          response.once('error', failed);
           response.once('end', () => {
-            if (response.statusCode && response.statusCode >= 200 && response.statusCode < 300)
-              accepted = true;
-            else reject(new Error('export_rejected'));
+            const status = response.statusCode ?? 0;
+            accepted = status >= 200 && status < 300;
           });
         },
       );
       const timer = setTimeout(
         () => req.destroy(new Error('export_timeout')),
-        Math.max(1, deadline - Date.now()),
+        Math.max(1, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now())),
       );
       const cancel = () => req.destroy(new Error('export_stopped'));
       this.activeCancel = cancel;
-      req.once('error', reject);
+      req.once('error', failed);
       req.once('close', () => {
         clearTimeout(timer);
         if (this.activeCancel === cancel) this.activeCancel = undefined;

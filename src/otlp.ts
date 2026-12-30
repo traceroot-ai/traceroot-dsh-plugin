@@ -1,5 +1,5 @@
 import { TraceFlags, type Tracer } from '@opentelemetry/api';
-import { BoundedExporter } from './transport.js';
+import { BoundedExporter, EXPORT_BUDGET_MS } from './transport.js';
 import { Resource } from '@opentelemetry/resources';
 import {
   AlwaysOnSampler,
@@ -22,7 +22,8 @@ class BoundedBatchProcessor extends BatchSpanProcessor {
     super(transport, {
       maxQueueSize: 1024,
       maxExportBatchSize: 32,
-      exportTimeoutMillis: 5000,
+      // The SDK timer starts before export() and also includes time in the queue.
+      exportTimeoutMillis: EXPORT_BUDGET_MS + 500,
       scheduledDelayMillis: 5000,
     });
   }

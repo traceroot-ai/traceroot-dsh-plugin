@@ -171,7 +171,10 @@ test('saturated queue keeps 1024 spans and drains one request at a time', async 
   }
 });
 
-test('saturated stalled receiver shuts down without surviving connections', async () => {
+test('saturated stalled receiver leaves no connections or timers', async (t) => {
+  const warnings = t.mock.method(console, 'warn', () => {});
+  const scheduled = t.mock.method(globalThis, 'setTimeout');
+  const cleared = t.mock.method(globalThis, 'clearTimeout');
   const source = createServer((req) => req.resume());
   source.listen(0, '127.0.0.1');
   await once(source, 'listening');
@@ -192,11 +195,78 @@ test('saturated stalled receiver shuts down without surviving connections', asyn
     const start = performance.now();
     await runtime.shutdown();
     assert.ok(performance.now() - start < 10250);
+    const released = new Set(cleared.mock.calls.map((call) => call.arguments[0]));
+    assert.ok(scheduled.mock.calls.some((call) => call.arguments[1] === 4000));
+    for (const call of scheduled.mock.calls) assert.ok(released.has(call.result));
+    const messages = warnings.mock.calls.map((call) => call.arguments.join(' '));
+    assert.ok(messages.includes('[traceroot] export_summary dropped=76 failed_or_uncertain=1024'));
+    assert.ok(messages.every((message) => !message.includes('fixture-only')));
     await new Promise((resolve) => setTimeout(resolve, 50));
     const sockets = await new Promise<number>((resolve, reject) =>
       source.getConnections((err, count) => (err ? reject(err) : resolve(count))),
     );
     assert.equal(sockets, 0);
+  } finally {
+    source.closeAllConnections();
+    source.close();
+  }
+});
+
+test('a queued, split turn keeps every span including the last AGENT', async (t) => {
+  // Charge 300 ms per acknowledgement without depending on wall-clock scheduling.
+  const start = Date.now();
+  let elapsed = 0;
+  t.mock.method(Date, 'now', () => start + elapsed);
+  const warnings = t.mock.method(console, 'warn', () => {});
+  const received: string[] = [];
+  const source = createServer((req, res) => {
+    assert.equal(req.headers['content-encoding'], 'gzip');
+    assert.equal(req.headers['content-type'], 'application/x-protobuf');
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      const encoded = gunzipSync(Buffer.concat(chunks));
+      assert.ok(encoded.length <= 262144);
+      received.push(...(encoded.toString('latin1').match(/burst-(?:AGENT|LLM|TOOL)-\d{2}/g) ?? []));
+      elapsed += 300;
+      res.end();
+    });
+  });
+  source.listen(0, '127.0.0.1');
+  await once(source, 'listening');
+  const origin = source.address();
+  assert.ok(origin && typeof origin === 'object');
+  const runtime = createOtelRuntime(
+    resolveConfig(
+      {},
+      {
+        TRACEROOT_ENABLED: 'true',
+        TRACEROOT_API_KEY: 'fixture-only',
+        TRACEROOT_HOST_URL: `http://127.0.0.1:${origin.port}`,
+      },
+    ),
+  );
+  const expected: string[] = [];
+  const emit = (kind: string) => {
+    const name = `burst-${kind}-${String(expected.length).padStart(2, '0')}`;
+    expected.push(name);
+    runtime.tracer.startSpan(name, { attributes: { output: '测'.repeat(18000) } }).end();
+  };
+  try {
+    for (let step = 0; step < 12; step++) {
+      emit('LLM');
+      for (let call = 0; call < 4; call++) emit('TOOL');
+    }
+    emit('LLM');
+    emit('AGENT');
+    const [flush, shutdown] = await Promise.allSettled([runtime.forceFlush(), runtime.shutdown()]);
+    assert.equal(expected.length, 62);
+    assert.deepEqual(received, expected);
+    assert.equal(received.at(-1), 'burst-AGENT-61');
+    assert.ok(elapsed > 4000);
+    assert.equal(flush.status, 'fulfilled');
+    assert.equal(shutdown.status, 'fulfilled');
+    assert.equal(warnings.mock.callCount(), 0);
   } finally {
     source.closeAllConnections();
     source.close();
