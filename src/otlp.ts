@@ -28,7 +28,10 @@ class BoundedBatchProcessor extends BatchSpanProcessor {
   }
 
   override onEnd(span: ReadableSpan): void {
-    if ((span.spanContext().traceFlags & TraceFlags.SAMPLED) !== 0 && this.transport.reserve()) {
+    if (
+      (span.spanContext().traceFlags & TraceFlags.SAMPLED) !== 0 &&
+      this.transport.reserve(span)
+    ) {
       super.onEnd(span);
     }
   }
