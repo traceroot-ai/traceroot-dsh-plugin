@@ -26,7 +26,7 @@ export function apply(ctx: CordisContext, config: PluginConfig = {}): void {
     }
   };
   const runtime = createOtelRuntime(resolved);
-  const bridge = new DshTraceBridge(runtime, resolved.captureContent);
+  const bridge = new DshTraceBridge(runtime, resolved.captureContent, ctx);
 
   ctx.on(
     'session/event',
