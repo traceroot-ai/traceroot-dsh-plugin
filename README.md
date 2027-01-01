@@ -4,7 +4,7 @@
 
 traceroot plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) that sends per-turn traces to [traceroot](https://traceroot.ai).
 
-Each trace contains model calls, tool executions and token usage, grouped by the DSH session ID.
+Each trace contains model calls, tool executions and token usage, grouped by the DSH session ID. Local turns in a Git repository also attach commit SHA and GitHub `owner/repository` metadata.
 
 ---
 

@@ -6,7 +6,14 @@ import {
   type Span,
 } from '@opentelemetry/api';
 import type { OtelRuntime } from './otlp.js';
-import type { ContentBlock, DshSession, DshSessionEvent, TokenUsage } from './types.js';
+import { readGitMetadata, resolveLocalWorkingDirectory } from './git.js';
+import type {
+  ContentBlock,
+  CordisContext,
+  DshSession,
+  DshSessionEvent,
+  TokenUsage,
+} from './types.js';
 
 interface PendingToolCall {
   callId: string;
@@ -23,6 +30,7 @@ interface TurnState {
   turn: number;
   rootSpan: Span;
   rootContext: OtelContext;
+  gitAbort?: AbortController;
   hasInput: boolean;
   lastSeq: number;
   attempts: number;
@@ -109,6 +117,7 @@ function sessionKey(sessionId: string, turn: number): string {
 
 export class DshTraceBridge {
   private readonly runtime: OtelRuntime;
+  private readonly ctx?: CordisContext;
   private readonly turns = new Map<string, TurnState>();
   private stopped = false;
   private flushPending = false;
@@ -116,9 +125,10 @@ export class DshTraceBridge {
   private lastAdmissionWarning = 0;
   private readonly captureContent: boolean;
 
-  constructor(runtime: OtelRuntime, captureContent = true) {
+  constructor(runtime: OtelRuntime, captureContent = true, ctx?: CordisContext) {
     this.runtime = runtime;
     this.captureContent = captureContent;
+    this.ctx = ctx;
   }
 
   onSessionEvent(session: DshSession, event: DshSessionEvent): void {
@@ -138,7 +148,7 @@ export class DshTraceBridge {
     const data = event.data ?? {};
     switch (event.type) {
       case 'turn/start':
-        this.handleTurnStart(session.id, event.time, data);
+        this.handleTurnStart(session, event.time, data);
         this.handleRequestHeader(session.id, { header: session.requestHeader?.() });
         {
           const state = this.getLatestTurn(session.id);
@@ -214,7 +224,12 @@ export class DshTraceBridge {
     return undefined;
   }
 
-  private handleTurnStart(sessionId: string, timeMs: number, data: Record<string, unknown>): void {
+  private handleTurnStart(
+    session: DshSession,
+    timeMs: number,
+    data: Record<string, unknown>,
+  ): void {
+    const sessionId = session.id;
     const turn = typeof data.turn === 'number' ? data.turn : 0;
     const key = sessionKey(sessionId, turn);
     if (this.getLatestTurn(sessionId)) return;
@@ -240,7 +255,7 @@ export class DshTraceBridge {
     );
     const rootContext = trace.setSpan(ROOT_CONTEXT, rootSpan);
 
-    this.turns.set(key, {
+    const state: TurnState = {
       sessionId,
       turn,
       rootSpan,
@@ -254,7 +269,13 @@ export class DshTraceBridge {
       stepStartTimes: new Map(),
       modelContexts: new Map(),
       pendingToolCalls: new Map(),
-    });
+    };
+    this.turns.set(key, state);
+
+    const cwd = resolveLocalWorkingDirectory(this.ctx, session);
+    if (cwd !== undefined) {
+      this.startGitLookup(state, cwd);
+    }
   }
 
   private handleUserMessage(sessionId: string, data: Record<string, unknown>): void {
@@ -488,6 +509,7 @@ export class DshTraceBridge {
     this.excludeUnsettled(state);
     this.finishPending(state, timeMs);
     state.rootSpan.setAttribute('dsh.usage.excluded_attempts', state.excluded);
+    state.gitAbort?.abort();
     state.rootSpan.end(timeMs);
     this.turns.delete(sessionKey(sessionId, state.turn));
     if (!this.flushPending) {
@@ -587,6 +609,19 @@ export class DshTraceBridge {
     this.finishPending(state, time);
     state.rootSpan.setAttribute('dsh.usage.excluded_attempts', state.excluded);
     state.rootSpan.setStatus({ code: SpanStatusCode.ERROR });
+    state.gitAbort?.abort();
     state.rootSpan.end(time);
+  }
+
+  private startGitLookup(state: TurnState, cwd: string): void {
+    const controller = new AbortController();
+    state.gitAbort = controller;
+    void readGitMetadata(cwd, controller.signal).then((meta) => {
+      if (!meta || this.stopped || controller.signal.aborted || !state.rootSpan.isRecording()) {
+        return;
+      }
+      if (meta.repo) state.rootSpan.setAttribute('traceroot.git.repo', meta.repo);
+      if (meta.ref) state.rootSpan.setAttribute('traceroot.git.ref', meta.ref);
+    });
   }
 }
