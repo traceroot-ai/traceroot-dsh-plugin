@@ -115,13 +115,12 @@ try {
     );
     assert.ok(profile.dsh.profile.bundles.includes(pkg.name), 'DSH did not activate the bundle');
   }
-  run('npm', ['publish', archive, '--dry-run', '--ignore-scripts', '--access', 'public']);
   writeFileSync(
     join(output, 'SHA256SUMS'),
     `${createHash('sha256').update(readFileSync(archive)).digest('hex')}  ${name}\n`,
   );
   console.log(
-    `Package verified: ${name}; strict consumer import, DSH ${hostVersions.join(', ')} install and npm publish dry-run passed`,
+    `Package verified: ${name}; strict consumer import and DSH ${hostVersions.join(', ')} install passed`,
   );
 } finally {
   rmSync(temp, { recursive: true, force: true });

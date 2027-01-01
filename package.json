@@ -49,7 +49,7 @@
     "prepack": "npm run build",
     "typecheck": "tsc --noEmit",
     "test": "tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
-    "test:package": "node test/package-smoke.mjs",
+    "test:package": "node --test test/package-smoke.test.mjs && node test/package-smoke.mjs",
     "lint": "eslint src",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
