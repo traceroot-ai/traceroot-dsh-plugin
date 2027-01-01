@@ -138,7 +138,7 @@ export class DshTraceBridge {
     const data = event.data ?? {};
     switch (event.type) {
       case 'turn/start':
-        this.handleTurnStart(session.id, event.time, data);
+        this.handleTurnStart(session, event.time, data);
         this.handleRequestHeader(session.id, { header: session.requestHeader?.() });
         {
           const state = this.getLatestTurn(session.id);
@@ -214,7 +214,12 @@ export class DshTraceBridge {
     return undefined;
   }
 
-  private handleTurnStart(sessionId: string, timeMs: number, data: Record<string, unknown>): void {
+  private handleTurnStart(
+    session: DshSession,
+    timeMs: number,
+    data: Record<string, unknown>,
+  ): void {
+    const sessionId = session.id;
     const turn = typeof data.turn === 'number' ? data.turn : 0;
     const key = sessionKey(sessionId, turn);
     if (this.getLatestTurn(sessionId)) return;
@@ -226,6 +231,16 @@ export class DshTraceBridge {
       return;
     }
 
+    const { parentSession, isSeeded } = session.header ?? {};
+    const lineage: Record<string, string | number | boolean> = {};
+    if (
+      typeof parentSession === 'string' &&
+      Buffer.byteLength(parentSession) <= 256 &&
+      parentSession.trim()
+    )
+      lineage['dsh.parent_session_id'] = parentSession;
+    if (typeof isSeeded === 'boolean') lineage['dsh.is_seeded'] = isSeeded;
+
     const rootSpan = this.runtime.tracer.startSpan(
       'DeepSeek Harness Turn',
       {
@@ -234,6 +249,7 @@ export class DshTraceBridge {
           'traceroot.span.type': 'AGENT',
           'traceroot.trace.session_id': sessionId,
           'dsh.turn': turn,
+          ...lineage,
         },
       },
       ROOT_CONTEXT,

@@ -11,13 +11,13 @@ import { DshTraceBridge } from '../src/tracer.js';
 import { SDK_NAME, SDK_VERSION } from '../src/version.js';
 import type { CordisContext, DshSession, DshSessionEvent } from '../src/types.js';
 
-function makeBridge() {
+function makeBridge(captureContent = true) {
   const exporter = new InMemorySpanExporter();
   const runtime = createOtelRuntime(
     resolveConfig({}, { TRACEROOT_ENABLED: 'true', TRACEROOT_API_KEY: 'test-key' }),
     new SimpleSpanProcessor(exporter),
   );
-  const bridge = new DshTraceBridge(runtime, true);
+  const bridge = new DshTraceBridge(runtime, captureContent);
   return { exporter, bridge };
 }
 
@@ -694,9 +694,10 @@ test('the retained-state budget accounts for multibyte model and tool text and r
 test('ordinary rewind sessions capture only live turns while child and unknown origins stay excluded', async () => {
   const { exporter, bridge } = makeBridge();
   for (const origin of [undefined, 'rewind', 'subagent', 'side', 'future-unknown']) {
+    const header = { origin, parentSession: 'source', isSeeded: true, cwd: '/private' };
     const session: DshSession = {
       id: `origin-${origin ?? 'ordinary'}`,
-      header: { origin },
+      header,
       firstLiveSeq: 100,
     };
     bridge.onSessionEvent(session, { seq: 1, time: 100, type: 'turn/start', data: { turn: 0 } });
@@ -706,11 +707,18 @@ test('ordinary rewind sessions capture only live turns while child and unknown o
   }
   const roots = exporter.getFinishedSpans();
   assert.equal(roots.length, 2);
-  assert.deepEqual(
-    roots.map((span) => span.attributes['traceroot.trace.session_id']),
-    ['origin-ordinary', 'origin-rewind'],
-  );
-  assert.ok(roots.every((span) => span.attributes['dsh.turn'] === 1));
+  assert.notEqual(roots[0].spanContext().traceId, roots[1].spanContext().traceId);
+  for (const [index, root] of roots.entries()) {
+    assert.equal(root.parentSpanId, undefined);
+    assert.deepEqual(root.attributes, {
+      'traceroot.span.type': 'AGENT',
+      'traceroot.trace.session_id': ['origin-ordinary', 'origin-rewind'][index],
+      'dsh.turn': 1,
+      'dsh.parent_session_id': 'source',
+      'dsh.is_seeded': true,
+      'dsh.usage.excluded_attempts': 0,
+    });
+  }
   await bridge.shutdown();
 });
 
@@ -740,5 +748,29 @@ test('live root inputs remain inside the global retained-text budget as model co
   );
   assert.ok(rootInputBytes <= 2 * 1024 * 1024, `Live roots retained ${rootInputBytes} input bytes`);
   assert.ok(roots.some((span) => Number(span.attributes['dsh.trace.dropped_events']) > 0));
+  await bridge.shutdown();
+});
+
+test('lineage fields are validated independently and only on roots', async () => {
+  const { exporter, bridge } = makeBridge(false);
+  const limit = '😀'.repeat(64);
+  for (const [parentSession, isSeeded, parent, seeded] of [
+    [limit, false, limit, false],
+    [limit + 'x', true, undefined, true],
+    ['   ', 'true', undefined, undefined],
+    [42, 1, undefined, undefined],
+    ['source', null, 'source', undefined],
+    [undefined, undefined, undefined, undefined],
+  ] as const) {
+    const session = { id: 'child', header: { parentSession, isSeeded } } as DshSession;
+    bridge.onSessionEvent(session, { seq: 0, time: 100, type: 'turn/start', data: {} });
+    bridge.onSessionEvent(session, { seq: 1, time: 101, type: 'assistant/message', data: {} });
+    bridge.onSessionEvent(session, { seq: 2, time: 102, type: 'turn/end', data: {} });
+    const [model, root] = exporter.getFinishedSpans().slice(-2);
+    assert.equal(root.attributes['dsh.parent_session_id'], parent);
+    assert.equal(root.attributes['dsh.is_seeded'], seeded);
+    assert.equal(model.attributes['dsh.parent_session_id'], undefined);
+    assert.equal(model.attributes['dsh.is_seeded'], undefined);
+  }
   await bridge.shutdown();
 });
