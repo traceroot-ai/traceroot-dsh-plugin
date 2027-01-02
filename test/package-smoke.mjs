@@ -96,6 +96,7 @@ try {
       '--save-exact',
       `@deepseek-ai/dsh@${version}`,
     ]);
+    run('node', [join(root, 'test', 'host-lineage.mjs'), host, version]);
     const dsh = join(host, 'node_modules', '.bin', 'dsh');
     run(
       dsh,

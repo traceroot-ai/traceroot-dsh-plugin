@@ -37,7 +37,7 @@ export interface CordisContext {
 
 export interface DshSession {
   readonly id: string;
-  readonly header?: { origin?: string };
+  readonly header?: { origin?: string; parentSession?: string; isSeeded?: boolean };
   readonly firstLiveSeq?: number;
   readonly inheritedEventCount?: number;
   /** Current route snapshot, including on a resumed session. */

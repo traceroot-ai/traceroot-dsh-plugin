@@ -44,6 +44,12 @@ export TRACEROOT_API_KEY="tr-..."
 
 Restart DSH, or open a new terminal session, after setting the variables.
 
+## Session lineage
+
+Each new turn starts a separate trace under the current session ID. The root records `dsh.is_seeded` when DSH supplies a boolean and `dsh.parent_session_id` when the header supplies a nonblank parent ID of at most 256 UTF-8 bytes. These fields remain available with content capture disabled.
+
+Rewinds and some historical forks can identify their source. Current ordinary forks omit the parent ID, even when seeded. The plugin skips inherited and replayed turns and never infers a parent from history.
+
 ---
 
 ## License
